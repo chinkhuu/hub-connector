@@ -1,0 +1,28 @@
+<?php
+
+namespace Chinkhuu\HubConnector\Console;
+
+use Illuminate\Console\Command;
+
+class GenerateSecretCommand extends Command
+{
+    /**
+     * @var string
+     */
+    protected $signature = 'hub:secret';
+
+    /**
+     * @var string
+     */
+    protected $description = 'Generate a signing secret for the hub connector';
+
+    public function handle(): int
+    {
+        $this->line('HUB_READ_SECRET='.bin2hex(random_bytes(32)));
+
+        $this->newLine();
+        $this->components->info('Add this line to the site .env and store the same value for this site on the hub.');
+
+        return self::SUCCESS;
+    }
+}
