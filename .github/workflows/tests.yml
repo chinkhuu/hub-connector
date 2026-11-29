@@ -44,13 +44,19 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        database: [mysql, pgsql]
+        include:
+          - database: mysql
+            port: 3306
+            username: root
+          - database: pgsql
+            port: 5432
+            username: postgres
 
     services:
       mysql:
         image: mysql:8.4
         env:
-          MYSQL_ALLOW_EMPTY_PASSWORD: 'yes'
+          MYSQL_ROOT_PASSWORD: secret
           MYSQL_DATABASE: hub_connector_test
         ports:
           - 3306:3306
@@ -63,7 +69,7 @@ jobs:
       postgres:
         image: postgres:16
         env:
-          POSTGRES_PASSWORD: postgres
+          POSTGRES_PASSWORD: secret
           POSTGRES_DB: hub_connector_test
         ports:
           - 5432:5432
@@ -76,10 +82,10 @@ jobs:
     env:
       DB_CONNECTION: ${{ matrix.database }}
       DB_HOST: 127.0.0.1
-      DB_PORT: ${{ matrix.database == 'mysql' && '3306' || '5432' }}
+      DB_PORT: ${{ matrix.port }}
       DB_DATABASE: hub_connector_test
-      DB_USERNAME: ${{ matrix.database == 'mysql' && 'root' || 'postgres' }}
-      DB_PASSWORD: ${{ matrix.database == 'mysql' && '' || 'postgres' }}
+      DB_USERNAME: ${{ matrix.username }}
+      DB_PASSWORD: secret
 
     steps:
       - uses: actions/checkout@v4
