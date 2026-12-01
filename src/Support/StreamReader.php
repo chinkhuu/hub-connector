@@ -3,6 +3,7 @@
 namespace Chinkhuu\HubConnector\Support;
 
 use Chinkhuu\HubConnector\Stream;
+use Chinkhuu\HubConnector\Transaction;
 use Closure;
 use DateTimeInterface;
 use Illuminate\Contracts\Database\Query\Expression as ExpressionContract;
@@ -12,7 +13,7 @@ use Illuminate\Database\Query\Expression;
 use Illuminate\Support\Carbon;
 
 /**
- * Runs the three kinds of read the hub needs against one stream.
+ * Runs the reads the hub needs against one stream.
  */
 final class StreamReader
 {
@@ -81,53 +82,81 @@ final class StreamReader
     }
 
     /**
-     * Row count and amount per site-local date.
+     * The row with the given key as the hub would receive it, or null when the stream has no such row.
      *
-     * @return array<int, array{date: string, count: int, amount: int}>
+     * @return array<string, mixed>|null
+     */
+    public function find(string $id): ?array
+    {
+        $row = $this->rows()->where($this->stream->keyColumn(), $id)->first();
+
+        return $row === null ? null : $this->present($row);
+    }
+
+    /**
+     * Row count and amount per site-local date, with the paid part on its own.
+     *
+     * @return array<int, array{date: string, count: int, amount: int, paid_count: int, paid_amount: int}>
      */
     public function summary(string $from, string $to): array
     {
         $query = $this->base();
         $date = 'DATE('.$this->sql($query, $this->stream->occurredAt()).')';
-        $amount = $this->sql($query, $this->stream->amount());
 
         return $this->withinDates($query, $from, $to)
-            ->select([
-                new Expression("{$date} as hub_date"),
-                new Expression('COUNT(*) as hub_count'),
-                new Expression("SUM({$amount}) as hub_amount"),
-            ])
+            ->select([new Expression("{$date} as hub_date"), ...$this->aggregates($query)])
             ->groupByRaw($date)
             ->orderByRaw($date)
             ->get()
-            ->map(fn (object $row): array => [
-                'date' => (string) $row->hub_date,
-                'count' => (int) $row->hub_count,
-                'amount' => Normalizer::amount($row->hub_amount),
-            ])
+            ->map(fn (object $row): array => ['date' => (string) $row->hub_date] + $this->counts($row))
             ->all();
     }
 
     /**
-     * Row count and amount of the whole stream.
+     * Row count and amount of the whole stream, with the paid part on its own.
      *
-     * @return array{count: int, amount: int}
+     * @return array{count: int, amount: int, paid_count: int, paid_amount: int}
      */
     public function totals(): array
     {
         $query = $this->base();
+
+        return $this->counts($query->select($this->aggregates($query))->first());
+    }
+
+    /**
+     * The count and amount columns of an aggregate. Without a paid condition every row counts as paid.
+     *
+     * @return array<int, Expression>
+     */
+    private function aggregates(QueryBuilder $query): array
+    {
         $amount = $this->sql($query, $this->stream->amount());
+        $paid = $this->stream->paidWhen();
+        $paidSql = $paid === null ? null : (string) $paid->getValue($query->getGrammar());
 
-        $row = $query
-            ->select([
-                new Expression('COUNT(*) as hub_count'),
-                new Expression("SUM({$amount}) as hub_amount"),
-            ])
-            ->first();
+        return [
+            new Expression('COUNT(*) as hub_count'),
+            new Expression("SUM({$amount}) as hub_amount"),
+            new Expression($paidSql === null
+                ? 'COUNT(*) as hub_paid_count'
+                : "SUM(CASE WHEN {$paidSql} THEN 1 ELSE 0 END) as hub_paid_count"),
+            new Expression($paidSql === null
+                ? "SUM({$amount}) as hub_paid_amount"
+                : "SUM(CASE WHEN {$paidSql} THEN {$amount} ELSE 0 END) as hub_paid_amount"),
+        ];
+    }
 
+    /**
+     * @return array{count: int, amount: int, paid_count: int, paid_amount: int}
+     */
+    private function counts(?object $row): array
+    {
         return [
             'count' => (int) ($row->hub_count ?? 0),
             'amount' => Normalizer::amount($row->hub_amount ?? 0),
+            'paid_count' => (int) ($row->hub_paid_count ?? 0),
+            'paid_amount' => Normalizer::amount($row->hub_paid_amount ?? 0),
         ];
     }
 
@@ -223,7 +252,26 @@ final class StreamReader
             'product' => $transaction->product,
             'provider' => $transaction->provider,
             'provider_ref' => $transaction->providerRef,
+            'customer' => $this->customer($transaction),
             'attributes' => (object) $transaction->attributes,
+        ];
+    }
+
+    /**
+     * @return array{email: string|null, phone: string|null}|null
+     */
+    private function customer(Transaction $transaction): ?array
+    {
+        $email = trim((string) $transaction->customerEmail);
+        $phone = trim((string) $transaction->customerPhone);
+
+        if ($email === '' && $phone === '') {
+            return null;
+        }
+
+        return [
+            'email' => $email === '' ? null : $email,
+            'phone' => $phone === '' ? null : $phone,
         ];
     }
 

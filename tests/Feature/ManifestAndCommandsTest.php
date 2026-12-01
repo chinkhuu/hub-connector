@@ -13,7 +13,7 @@ class ManifestAndCommandsTest extends TestCase
         $this->signedGet('/_hub/v1/manifest')
             ->assertOk()
             ->assertExactJson([
-                'connector' => ['version' => '0.1.0', 'protocol' => 1],
+                'connector' => ['version' => '0.2.0', 'protocol' => 1],
                 'site' => [
                     'key' => 'test-site',
                     'name' => 'Test Site',
@@ -21,7 +21,7 @@ class ManifestAndCommandsTest extends TestCase
                     'timezone' => 'Asia/Ulaanbaatar',
                     'currency' => 'MNT',
                 ],
-                'security' => ['ip_restricted' => false],
+                'security' => ['ip_restricted' => false, 'actions_enabled' => false],
                 'streams' => [
                     ['name' => 'invoices', 'kind' => 'revenue', 'description' => 'Paid invoices'],
                     ['name' => 'expenses', 'kind' => 'expense', 'description' => null],

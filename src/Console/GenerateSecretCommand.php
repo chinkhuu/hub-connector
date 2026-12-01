@@ -9,7 +9,7 @@ class GenerateSecretCommand extends Command
     /**
      * @var string
      */
-    protected $signature = 'hub:secret';
+    protected $signature = 'hub:secret {--action : Generate the secret that signs actions instead of the read secret}';
 
     /**
      * @var string
@@ -18,7 +18,7 @@ class GenerateSecretCommand extends Command
 
     public function handle(): int
     {
-        $this->line('HUB_READ_SECRET='.bin2hex(random_bytes(32)));
+        $this->line(($this->option('action') ? 'HUB_ACTION_SECRET=' : 'HUB_READ_SECRET=').bin2hex(random_bytes(32)));
 
         $this->newLine();
         $this->components->info('Add this line to the site .env and store the same value for this site on the hub.');

@@ -23,10 +23,10 @@ class StreamWindowAndSummaryTest extends TestCase
                 'to' => '2026-11-29',
                 'timezone' => 'Asia/Ulaanbaatar',
                 'days' => [
-                    ['date' => '2026-11-28', 'count' => 2, 'amount' => 24800],
-                    ['date' => '2026-11-29', 'count' => 1, 'amount' => 9900],
+                    ['date' => '2026-11-28', 'count' => 2, 'amount' => 24800, 'paid_count' => 2, 'paid_amount' => 24800],
+                    ['date' => '2026-11-29', 'count' => 1, 'amount' => 9900, 'paid_count' => 1, 'paid_amount' => 9900],
                 ],
-                'total' => ['count' => 3, 'amount' => 34700],
+                'total' => ['count' => 3, 'amount' => 34700, 'paid_count' => 3, 'paid_amount' => 34700],
             ]);
     }
 
@@ -37,7 +37,7 @@ class StreamWindowAndSummaryTest extends TestCase
         $this->signedGet('/_hub/v1/streams/invoices/summary', ['from' => '2026-10-01', 'to' => '2026-10-31'])
             ->assertOk()
             ->assertJsonPath('days', [])
-            ->assertJsonPath('total', ['count' => 0, 'amount' => 0]);
+            ->assertJsonPath('total', ['count' => 0, 'amount' => 0, 'paid_count' => 0, 'paid_amount' => 0]);
     }
 
     public function test_summary_works_for_a_stream_dated_by_a_date_column(): void
@@ -48,7 +48,7 @@ class StreamWindowAndSummaryTest extends TestCase
 
         $this->signedGet('/_hub/v1/streams/expenses/summary', ['from' => '2026-11-28', 'to' => '2026-11-28'])
             ->assertOk()
-            ->assertJsonPath('days', [['date' => '2026-11-28', 'count' => 2, 'amount' => 75000]]);
+            ->assertJsonPath('days', [['date' => '2026-11-28', 'count' => 2, 'amount' => 75000, 'paid_count' => 2, 'paid_amount' => 75000]]);
     }
 
     public function test_summary_requires_an_ordered_date_range(): void
@@ -98,7 +98,7 @@ class StreamWindowAndSummaryTest extends TestCase
         $rows = $this->signedGet('/_hub/v1/streams/invoices', $range)->assertOk()->json('data');
         $summary = $this->signedGet('/_hub/v1/streams/invoices/summary', $range)->assertOk()->json('total');
 
-        $this->assertSame(['count' => 3, 'amount' => 29700], $summary);
+        $this->assertSame(['count' => 3, 'amount' => 29700, 'paid_count' => 3, 'paid_amount' => 29700], $summary);
         $this->assertCount($summary['count'], $rows);
         $this->assertSame($summary['amount'], array_sum(array_column($rows, 'amount')));
     }

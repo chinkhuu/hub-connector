@@ -14,6 +14,8 @@ return new class extends Migration
             $table->string('status')->default('PENDING');
             $table->string('qpay_invoice_id')->nullable();
             $table->string('variant')->nullable();
+            $table->string('email')->nullable();
+            $table->string('phone')->nullable();
             $table->longText('qr_image')->nullable();
             $table->timestamp('paid_at')->nullable();
             $table->timestamps();

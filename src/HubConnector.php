@@ -2,6 +2,7 @@
 
 namespace Chinkhuu\HubConnector;
 
+use Chinkhuu\HubConnector\Contracts\HasActions;
 use Chinkhuu\HubConnector\Contracts\HubAdapter;
 use Chinkhuu\HubConnector\Support\StreamReader;
 use Illuminate\Contracts\Config\Repository;
@@ -10,7 +11,7 @@ use InvalidArgumentException;
 
 class HubConnector
 {
-    public const VERSION = '0.1.0';
+    public const VERSION = '0.2.0';
 
     public const PROTOCOL = 1;
 
@@ -20,6 +21,11 @@ class HubConnector
      * @var array<string, Stream>|null
      */
     protected ?array $streams = null;
+
+    /**
+     * @var array<string, Action>|null
+     */
+    protected ?array $actions = null;
 
     public function __construct(
         protected Container $container,
@@ -35,6 +41,19 @@ class HubConnector
             && $this->keyId() !== ''
             && $this->secrets('read') !== []
             && $this->adapterClass() !== null;
+    }
+
+    /**
+     * Whether the hub may run actions that change data on this site.
+     *
+     * Actions need a secret of their own: one that is shared with the read
+     * scope would let anyone who can read also write, so it does not count.
+     */
+    public function actionsEnabled(): bool
+    {
+        $secrets = $this->secrets('action');
+
+        return $secrets !== [] && array_intersect($secrets, $this->secrets('read')) === [];
     }
 
     public function keyId(): string
@@ -112,6 +131,49 @@ class HubConnector
         return $this->streams()[$name] ?? null;
     }
 
+    /**
+     * @return array<string, Action>
+     */
+    public function actions(): array
+    {
+        if ($this->actions !== null) {
+            return $this->actions;
+        }
+
+        $class = $this->adapterClass();
+
+        if ($class === null || ! is_subclass_of($class, HasActions::class)) {
+            return $this->actions = [];
+        }
+
+        $actions = [];
+
+        foreach ($this->container->make($class)->actions() as $action) {
+            $name = $action->name();
+
+            if (preg_match('/\A[a-z0-9_]+\z/', $name) !== 1) {
+                throw new InvalidArgumentException("Hub action name [{$name}] may only contain lowercase letters, digits and underscores.");
+            }
+
+            if (isset($actions[$name])) {
+                throw new InvalidArgumentException("Hub action [{$name}] is defined more than once.");
+            }
+
+            if ($this->stream($action->stream()) === null) {
+                throw new InvalidArgumentException("Hub action [{$name}] works on the stream [{$action->stream()}], which is not defined.");
+            }
+
+            $actions[$name] = $action;
+        }
+
+        return $this->actions = $actions;
+    }
+
+    public function action(string $name): ?Action
+    {
+        return $this->actions()[$name] ?? null;
+    }
+
     public function reader(Stream $stream): StreamReader
     {
         return new StreamReader($stream, $this->timezone(), $this->currency());
@@ -148,13 +210,18 @@ class HubConnector
             ],
             'security' => [
                 'ip_restricted' => $this->allowedIps() !== [],
+                'actions_enabled' => $this->actionsEnabled(),
             ],
             'streams' => array_values(array_map(fn (Stream $stream): array => [
                 'name' => $stream->name(),
                 'kind' => $stream->kind(),
                 'description' => $stream->description(),
             ], $this->streams())),
-            'actions' => [],
+            'actions' => $this->actionsEnabled() ? array_values(array_map(fn (Action $action): array => [
+                'name' => $action->name(),
+                'stream' => $action->stream(),
+                'description' => $action->description(),
+            ], $this->actions())) : [],
         ];
     }
 }

@@ -22,6 +22,8 @@ abstract class TestCase extends Orchestra
 
     protected const PREVIOUS_SECRET = 'previous-secret-0123456789abcdef0123456789abcdef';
 
+    protected const ACTION_SECRET = 'action-secret-0123456789abcdef0123456789abcdef';
+
     protected function setUp(): void
     {
         parent::setUp();
@@ -83,6 +85,46 @@ abstract class TestCase extends Orchestra
         $queryString = $overrides['raw_query'] ?? Signer::canonicalQuery($query);
 
         return $this->get($path.($queryString === '' ? '' : '?'.$queryString), $headers);
+    }
+
+    /**
+     * Ask the site to run an action the way the hub would, optionally breaking one part of the request.
+     *
+     * @param  array<string, mixed>  $body
+     * @param  array{secret?: string, nonce?: string, sent_body?: string}  $overrides
+     */
+    protected function signedPost(string $path, array $body = [], array $overrides = []): TestResponse
+    {
+        $json = (string) json_encode($body);
+
+        $headers = Signer::headers(
+            self::KEY_ID,
+            $overrides['secret'] ?? self::ACTION_SECRET,
+            'POST',
+            $path,
+            [],
+            $json,
+            Carbon::now()->getTimestamp(),
+            $overrides['nonce'] ?? null,
+        );
+
+        return $this->call(
+            'POST',
+            $path,
+            server: $this->transformHeadersToServerVars($headers + ['Content-Type' => 'application/json']),
+            content: $overrides['sent_body'] ?? $json,
+        );
+    }
+
+    /**
+     * @param  array<string, mixed>  $attributes
+     */
+    protected function pendingInvoice(array $attributes = []): Invoice
+    {
+        return Invoice::query()->create($attributes + [
+            'amount' => '9900.00',
+            'status' => 'PENDING',
+        ]);
     }
 
     /**

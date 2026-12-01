@@ -26,6 +26,7 @@ class CheckCommand extends Command
         $this->components->twoColumnDetail('Adapter', $hub->adapterClass() ?? '-');
         $this->components->twoColumnDetail('Timezone', $hub->timezone());
         $this->components->twoColumnDetail('IP restriction', $hub->allowedIps() !== [] ? implode(', ', $hub->allowedIps()) : 'none (signature only)');
+        $this->components->twoColumnDetail('Actions', $this->actions($hub));
 
         if ($problems !== []) {
             $this->newLine();
@@ -42,14 +43,36 @@ class CheckCommand extends Command
         foreach ($hub->streams() as $stream) {
             $totals = $hub->reader($stream)->totals();
 
-            $rows[] = [$stream->name(), $stream->kind(), number_format($totals['count']), number_format($totals['amount'])];
+            $rows[] = [
+                $stream->name(),
+                $stream->kind(),
+                number_format($totals['count']),
+                number_format($totals['amount']),
+                number_format($totals['paid_count']),
+                number_format($totals['paid_amount']),
+            ];
         }
 
         $this->newLine();
-        $this->table(['Stream', 'Kind', 'Rows', 'Amount'], $rows);
+        $this->table(['Stream', 'Kind', 'Rows', 'Amount', 'Paid rows', 'Paid amount'], $rows);
         $this->components->info('The hub connector is ready.');
 
         return self::SUCCESS;
+    }
+
+    protected function actions(HubConnector $hub): string
+    {
+        if ($hub->adapterClass() === null || $hub->actions() === []) {
+            return 'none defined';
+        }
+
+        $names = implode(', ', array_keys($hub->actions()));
+
+        return match (true) {
+            $hub->actionsEnabled() => "enabled: {$names}",
+            $hub->secrets('action') === [] => "off: {$names} (set HUB_ACTION_SECRET to switch on)",
+            default => "off: {$names} (HUB_ACTION_SECRET must differ from HUB_READ_SECRET)",
+        };
     }
 
     /**

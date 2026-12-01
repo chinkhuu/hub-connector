@@ -7,7 +7,7 @@ use Illuminate\Database\Eloquent\Builder as EloquentBuilder;
 use Illuminate\Database\Query\Builder as QueryBuilder;
 
 /**
- * One exportable ledger of a site, such as its paid invoices or its expenses.
+ * One exportable ledger of a site, such as its invoices or its expenses.
  *
  * The connector reads the id, amount, occurred-at and updated-at values
  * straight from the columns declared here, so the rows it sends and the daily
@@ -21,7 +21,8 @@ abstract class Stream
     abstract public function name(): string;
 
     /**
-     * The settled rows to export, for example only paid invoices.
+     * The rows to export: only settled ones, or every row together with a
+     * paidWhen() condition that tells the settled ones apart.
      *
      * Select explicit columns when the table has heavy ones (QR images, raw
      * provider payloads), and qualify columns whenever the query has joins.
@@ -30,7 +31,8 @@ abstract class Stream
     abstract public function query(): EloquentBuilder|QueryBuilder;
 
     /**
-     * When the money moved, as a column or raw SQL expression.
+     * When the money moved, as a column or raw SQL expression. For a row that
+     * is not paid yet, use the moment it was created.
      *
      * Must never be null for an exported row; fall back with COALESCE if the
      * natural column can be empty.
@@ -38,7 +40,8 @@ abstract class Stream
     abstract public function occurredAt(): string|Expression;
 
     /**
-     * The descriptive fields of a row. Never include personal data.
+     * The descriptive fields of a row. Contact details belong in the customer
+     * fields only; never put personal data in the attributes.
      */
     abstract public function map(object $row): Transaction;
 
@@ -77,5 +80,17 @@ abstract class Stream
     public function amount(): string|Expression
     {
         return 'amount';
+    }
+
+    /**
+     * The raw SQL condition that is true for rows whose money was received.
+     *
+     * Leave it null when the query only returns settled rows. Declare it when
+     * the stream also exports unpaid rows, so the daily summary can report the
+     * paid part on its own. It must agree with the status that map() returns.
+     */
+    public function paidWhen(): ?Expression
+    {
+        return null;
     }
 }

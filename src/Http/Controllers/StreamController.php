@@ -75,7 +75,7 @@ class StreamController
     }
 
     /**
-     * Row count and amount per site-local date, for reconciling the hub's copy.
+     * Row count and amount per site-local date, with the paid part on its own, for reconciling the hub's copy.
      */
     public function summary(Request $request, string $stream): JsonResponse
     {
@@ -106,6 +106,8 @@ class StreamController
             'total' => [
                 'count' => array_sum(array_column($days, 'count')),
                 'amount' => array_sum(array_column($days, 'amount')),
+                'paid_count' => array_sum(array_column($days, 'paid_count')),
+                'paid_amount' => array_sum(array_column($days, 'paid_amount')),
             ],
         ]);
     }

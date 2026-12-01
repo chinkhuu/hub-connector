@@ -1,6 +1,6 @@
 # Hub Connector
 
-Laravel сайтыг нэгдсэн dashboard (hub)-тай холбодог package. Сайтад гарын үсгээр хамгаалагдсан, зөвхөн уншдаг цөөн endpoint нэмнэ. Hub эдгээрээр төлөгдсөн гүйлгээг татаж авна.
+Laravel сайтыг нэгдсэн dashboard (hub)-тай холбодог package. Сайтад гарын үсгээр хамгаалагдсан цөөн endpoint нэмнэ. Hub эдгээрээр нэхэмжлэх, гүйлгээг татаж авна. Сайт зөвшөөрсөн бол hub тусдаа түлхүүрээр «төлбөр шалгах» зэрэг үйлдэл хийлгэж болно.
 
 - Laravel 12 ба 13, PHP 8.2+
 - Filament, Livewire-аас хамаарахгүй
@@ -13,7 +13,7 @@ Laravel сайтыг нэгдсэн dashboard (hub)-тай холбодог pack
 
 ```json
 "repositories": [
-    { "type": "vcs", "url": "git@github.com:chinkhuu/hub-connector.git" }
+    { "type": "vcs", "url": "https://github.com/chinkhuu/hub-connector.git" }
 ]
 ```
 
@@ -98,18 +98,133 @@ class PaidInvoiceStream extends Stream
 
 Дүрмүүд:
 
-- `query()` зөвхөн мөнгө бодитоор орсон мөрийг буцаана. Дуудах бүрд шинэ builder буцаана.
+- `query()` зөвхөн мөнгө бодитоор орсон мөрийг буцаана, эсвэл бүх мөрийг `paidWhen()`-тэй хамт (доорх «Төлөгдөөгүй мөр» хэсэг). Дуудах бүрд шинэ builder буцаана.
 - QR зураг зэрэг том баганыг сонгохгүй: `select()`-д хэрэгтэй багануудаа нэрлэнэ.
 - `occurredAt()` хэзээ ч `null` байж болохгүй. Хоосон байж болох бол `DB::raw('COALESCE(paid_at, updated_at)')` гэх мэтээр нөхнө.
-- `map()` болон `attributes`-д утас, и-мэйл зэрэг хувийн мэдээлэл оруулахгүй.
+- `attributes`-д утас, и-мэйл зэрэг хувийн мэдээлэл оруулахгүй. Холбоо барих хаягийг зөвхөн `customerEmail`, `customerPhone`-оор дамжуулна.
 - Дүн нь бүхэл нэгжээр (төгрөг) байна. `amount()`-ийг дарж өөр багана зааж болно.
 - Join хэрэглэвэл `keyColumn()`, `cursorColumn()`-ийг хүснэгтийн нэртэй нь (`invoices.id`) буцаана.
 
 Мөрийн `id`, `amount`, `occurred_at`, `updated_at`-ийг connector өөрөө stream-ийн заасан багануудаас авдаг. Ингэснээр илгээсэн мөрүүд болон өдрийн нийлбэр нэг SQL-ээс гарч, хоорондоо зөрөх боломжгүй.
 
+## Төлөгдөөгүй мөр ба хэрэглэгчийн мэдээлэл
+
+Hub дээр хүлээгдэж буй нэхэмжлэхийг харах, хэрэглэгчийг и-мэйл эсвэл утсаар нь хайх бол stream бүх мөрийг төлөвтэй нь гаргана:
+
+```php
+public function query(): EloquentBuilder|QueryBuilder
+{
+    return Invoice::query()
+        ->select(['invoices.id', 'invoices.report_id', 'invoices.amount', 'invoices.status', 'invoices.qpay_invoice_id', 'invoices.created_at'])
+        ->with('report:id,email,phone');
+}
+
+// Төлөгдсөн бол төлсөн цаг, үгүй бол үүсгэсэн цаг.
+public function occurredAt(): string|Expression
+{
+    return DB::raw("CASE WHEN invoices.status = 'paid' THEN COALESCE(invoices.paid_at, invoices.updated_at) ELSE invoices.created_at END");
+}
+
+// Өдрийн нийлбэрт төлөгдсөн хэсгийг тусад нь тоолох нөхцөл.
+public function paidWhen(): ?Expression
+{
+    return DB::raw("invoices.status = 'paid'");
+}
+
+public function map(object $row): Transaction
+{
+    return new Transaction(
+        status: $row->status === 'paid' ? 'paid' : 'pending',
+        provider: 'qpay',
+        providerRef: $row->qpay_invoice_id,
+        createdAt: $row->created_at,
+        customerEmail: $row->report?->email,
+        customerPhone: $row->report?->phone,
+    );
+}
+```
+
+- Төлөв нь `paid`, `pending`, `failed`, `cancelled`, `expired`, `refunded`, `recorded`-ийн аль нэг. Hub орлогод зөвхөн `paid` (зардалд `recorded`) мөрийг тооцно.
+- `paidWhen()` нь `map()`-ийн өгөх төлөвтэй таарах ёстой: зөрвөл hub-ийн шөнийн тулгалт тухайн өдрийг дахин уншина.
+- Сайт төлөгдөөгүй мөрийг устгадаг бол (prune) hub тулгалтаараа тэдгээрийг өөр дээрээсээ хасна.
+
+## Үйлдэл (action)
+
+Үйлдэл нь hub-ийн хүсэлтээр сайтын нэг мөр дээр хийгдэх ажил, жишээ нь төлбөрийг төлбөрийн системээс шалгах. Сайтын өөрийн кодыг дахин ашиглаж, давтан дуудахад аюулгүй байхаар бичнэ:
+
+```php
+use Chinkhuu\HubConnector\Action;
+use Chinkhuu\HubConnector\ActionResult;
+
+class CheckPaymentAction extends Action
+{
+    public function name(): string
+    {
+        return 'check_payment';
+    }
+
+    public function stream(): string
+    {
+        return 'invoices';
+    }
+
+    public function handle(string $id): ActionResult
+    {
+        $invoice = Invoice::query()->find($id);
+
+        if ($invoice === null) {
+            return new ActionResult('not_found');
+        }
+
+        if ($invoice->isPaid()) {
+            return new ActionResult('already_paid');
+        }
+
+        if (! app(QpayService::class)->isPaid($invoice)) {
+            return new ActionResult('unpaid');
+        }
+
+        app(FulfillPaidInvoice::class)($invoice);
+
+        return new ActionResult('paid', changed: true);
+    }
+}
+```
+
+Adapter нь `HasActions`-ийг хэрэгжүүлж үйлдлүүдээ жагсаана:
+
+```php
+class SiteAdapter implements HasActions, HubAdapter
+{
+    public function actions(): array
+    {
+        return [app(CheckPaymentAction::class)];
+    }
+}
+```
+
+Үйлдэл өгөгдөл өөрчилдөг тул **тусдаа secret**-ээр гарын үсэг зурагдана:
+
+```bash
+php artisan hub:secret --action
+```
+
+```dotenv
+HUB_ACTION_SECRET=<дээрх командын гаргасан утга>
+```
+
+`HUB_ACTION_SECRET` тохируулаагүй, эсвэл `HUB_READ_SECRET`-тэй ижил бол үйлдлийн route 404 буцааж, manifest үйлдлийг жагсаахгүй. `config/hub.php`-г өмнө нь publish хийсэн сайт `secrets`-д `action` мөрийг гараар нэмнэ:
+
+```php
+'action' => array_values(array_filter([
+    env('HUB_ACTION_SECRET'),
+    env('HUB_ACTION_SECRET_PREVIOUS'),
+])),
+```
+
 ## Index
 
-Дараалуулж унших хүсэлт хурдан байхын тулд stream-ийн шүүлтүүр, `updated_at`, `id` гурвыг хамарсан index хэрэгтэй:
+Дараалуулж унших хүсэлт хурдан байхын тулд stream-ийн шүүлтүүр, `updated_at`, `id` гурвыг хамарсан index хэрэгтэй. Төлөвөөр шүүдэггүй (бүх мөрийг гаргадаг) stream-д `['updated_at', 'id']` хангалттай:
 
 ```php
 Schema::table('invoices', function (Blueprint $table) {
@@ -129,7 +244,7 @@ php artisan hub:check
 
 ## Endpoint-ууд
 
-Бүгд `GET`, бүгд гарын үсэг шаардана. Угтвар нь `/_hub/v1` (`HUB_PATH`-аар солигдоно).
+Бүгд гарын үсэг шаардана. Угтвар нь `/_hub/v1` (`HUB_PATH`-аар солигдоно). Унших (`GET`) хүсэлт `HUB_READ_SECRET`-ээр, үйлдэл (`POST`) `HUB_ACTION_SECRET`-ээр гарын үсэг зурагдана.
 
 | Зам | Зориулалт |
 | --- | --- |
@@ -137,7 +252,8 @@ php artisan hub:check
 | `/manifest` | Сайтын нэр, цагийн бүс, stream-үүдийн жагсаалт |
 | `/streams/{stream}?cursor=&limit=` | Cursor-оос хойш өөрчлөгдсөн мөрүүд, өөрчлөгдсөн дарааллаар |
 | `/streams/{stream}?from=&to=&cursor=&limit=` | Заасан өдрүүдэд (сайтын цагаар) болсон бүх мөр |
-| `/streams/{stream}/summary?from=&to=` | Өдөр тус бүрийн мөрийн тоо, нийлбэр |
+| `/streams/{stream}/summary?from=&to=` | Өдөр тус бүрийн мөрийн тоо, нийлбэр (`count`, `amount`), төлөгдсөн хэсэг нь тусдаа (`paid_count`, `paid_amount`) |
+| `POST /actions/{action}` | Body `{"id": "<мөрийн id>"}`. Үйлдлийг ажиллуулж `outcome`, `changed`, `message` болон мөрийн шинэ төлөвийг (`row`) буцаана |
 
 Мөрийн хэлбэр:
 
@@ -154,11 +270,12 @@ php artisan hub:check
     "product": "financial-plan",
     "provider": "qpay",
     "provider_ref": "…",
+    "customer": { "email": "bat@example.com", "phone": null },
     "attributes": {}
 }
 ```
 
-Цагууд UTC. Summary болон `from`/`to` нь сайтын цагийн бүсийн өдрөөр тооцогдоно; цагийн бүсийг manifest мэдээлнэ.
+`customer` нь холбоо барих хаяггүй мөрд `null`. Цагууд UTC. Summary болон `from`/`to` нь сайтын цагийн бүсийн өдрөөр тооцогдоно; цагийн бүсийг manifest мэдээлнэ.
 
 Сүүлийн `cursor_lag` секундэд (анхдагч 10) өөрчлөгдсөн мөрийг түр барина. Ингэснээр commit хийгдэж амжаагүй transaction-ы мөр cursor-ын ард үлдэж алдагдахгүй.
 
@@ -188,6 +305,7 @@ Hub тал `Chinkhuu\HubConnector\Signing\Signer`-ийг шууд ашиглан
 ## Аюулгүй байдал
 
 - **Secret солих:** хуучин утгыг `HUB_READ_SECRET_PREVIOUS`-д шилжүүлж, шинийг `HUB_READ_SECRET`-д тавиад deploy хийнэ. Hub шинэ рүү шилжсэний дараа хуучныг устгана.
+- **Үйлдлийн secret:** унших secret алдагдсан ч өгөгдөл өөрчлөх боломжгүй байхаар үйлдэл тусдаа secret-тэй. Солихдоо `HUB_ACTION_SECRET_PREVIOUS`-ийг мөн адил ашиглана. Үйлдлийн хүсэлт минутад 30-аар хязгаарлагдана (`action_rate_limit`).
 - **IP жагсаалт:** `HUB_ALLOWED_IPS` хоосон бол ямар ч хаягаас дуудаж болно, зөвхөн гарын үсэг хамгаална. Manifest үүнийг `security.ip_restricted`-ээр мэдээлнэ.
 - **Proxy:** сайт Cloudflare зэрэг proxy-ийн ард байвал Laravel-ийн trusted proxies зөв тохируулагдсан байх ёстой, эс бөгөөс IP шалгалт proxy-ийн хаягийг харна.
 - **Secret-ийн урт:** 32 тэмдэгтээс богино secret-ийг тооцохгүй, connector идэвхгүй хэвээр үлдэнэ.

@@ -26,12 +26,20 @@ return [
     | so a secret can be rotated without downtime: move the old value to
     | HUB_READ_SECRET_PREVIOUS, deploy, switch the hub, then remove it.
     |
+    | The action secret signs requests that change data on this site, such as
+    | checking a payment. Actions stay switched off until it is set, and it
+    | must differ from the read secret.
+    |
     */
 
     'secrets' => [
         'read' => array_values(array_filter([
             env('HUB_READ_SECRET'),
             env('HUB_READ_SECRET_PREVIOUS'),
+        ])),
+        'action' => array_values(array_filter([
+            env('HUB_ACTION_SECRET'),
+            env('HUB_ACTION_SECRET_PREVIOUS'),
         ])),
     ],
 
@@ -74,7 +82,8 @@ return [
     | timestamp_tolerance: seconds a signed request stays valid.
     | cursor_lag: rows changed within the last N seconds are held back, so a
     |             transaction that is still committing cannot be skipped.
-    | rate_limit: requests per minute, per calling IP.
+    | rate_limit: read requests per minute, per calling IP.
+    | action_rate_limit: action requests per minute, per calling IP.
     |
     */
 
@@ -83,6 +92,8 @@ return [
     'cursor_lag' => 10,
 
     'rate_limit' => 120,
+
+    'action_rate_limit' => 30,
 
     'page_size' => [
         'default' => 500,

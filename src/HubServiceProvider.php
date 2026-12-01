@@ -24,6 +24,10 @@ class HubServiceProvider extends ServiceProvider
             max(1, (int) config('hub.rate_limit', 120)),
         )->by('hub:'.$request->ip()));
 
+        RateLimiter::for('hub-actions', fn (Request $request): Limit => Limit::perMinute(
+            max(1, (int) config('hub.action_rate_limit', 30)),
+        )->by('hub-actions:'.$request->ip()));
+
         $this->loadRoutesFrom(__DIR__.'/../routes/hub.php');
 
         if ($this->app->runningInConsole()) {
