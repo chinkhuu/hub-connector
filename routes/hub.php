@@ -8,7 +8,16 @@ use Chinkhuu\HubConnector\Http\Middleware\EnsureHubIsEnabled;
 use Chinkhuu\HubConnector\Http\Middleware\VerifyHubSignature;
 use Illuminate\Support\Facades\Route;
 
-Route::prefix(trim((string) config('hub.path', '_hub'), '/').'/v1')->group(function (): void {
+$routes = Route::prefix(trim((string) config('hub.path', '_hub'), '/').'/v1');
+
+// On an app that serves many hosts the connector answers on one of them only.
+$domain = config('hub.domain');
+
+if (is_string($domain) && $domain !== '') {
+    $routes->domain($domain);
+}
+
+$routes->group(function (): void {
     Route::middleware([
         EnsureHubIsEnabled::class,
         'throttle:hub',

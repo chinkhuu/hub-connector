@@ -45,6 +45,20 @@ return [
 
     /*
     |--------------------------------------------------------------------------
+    | Domain
+    |--------------------------------------------------------------------------
+    |
+    | The host the connector answers on. Leave it empty on a site with one
+    | host. Set it on an app that serves many hosts, such as one per tenant,
+    | so the hub routes exist on this host only and are a plain 404 on every
+    | other one.
+    |
+    */
+
+    'domain' => env('HUB_DOMAIN'),
+
+    /*
+    |--------------------------------------------------------------------------
     | Allowed IP addresses
     |--------------------------------------------------------------------------
     |

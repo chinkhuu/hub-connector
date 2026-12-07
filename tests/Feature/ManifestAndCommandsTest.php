@@ -13,7 +13,7 @@ class ManifestAndCommandsTest extends TestCase
         $this->signedGet('/_hub/v1/manifest')
             ->assertOk()
             ->assertExactJson([
-                'connector' => ['version' => '0.2.0', 'protocol' => 1],
+                'connector' => ['version' => '0.3.0', 'protocol' => 1],
                 'site' => [
                     'key' => 'test-site',
                     'name' => 'Test Site',
