@@ -2,6 +2,7 @@
 
 namespace Chinkhuu\HubConnector;
 
+use Chinkhuu\HubConnector\Contracts\AcceptsInput;
 use Chinkhuu\HubConnector\Contracts\HasActions;
 use Chinkhuu\HubConnector\Contracts\HubAdapter;
 use Chinkhuu\HubConnector\Support\StreamReader;
@@ -11,7 +12,7 @@ use InvalidArgumentException;
 
 class HubConnector
 {
-    public const VERSION = '0.3.0';
+    public const VERSION = '0.4.0';
 
     public const PROTOCOL = 1;
 
@@ -132,9 +133,21 @@ class HubConnector
     }
 
     /**
+     * The actions this site offers right now.
+     *
      * @return array<string, Action>
      */
     public function actions(): array
+    {
+        return array_filter($this->definedActions(), fn (Action $action): bool => $action->enabled());
+    }
+
+    /**
+     * Every action the adapter defines, including those that are switched off.
+     *
+     * @return array<string, Action>
+     */
+    public function definedActions(): array
     {
         if ($this->actions !== null) {
             return $this->actions;
@@ -221,6 +234,8 @@ class HubConnector
                 'name' => $action->name(),
                 'stream' => $action->stream(),
                 'description' => $action->description(),
+                'input' => $action instanceof AcceptsInput ? array_keys($action->rules()) : [],
+                'daily_limit' => $action->dailyLimit(),
             ], $this->actions())) : [],
         ];
     }

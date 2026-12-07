@@ -15,7 +15,7 @@ class AuthenticationTest extends TestCase
             ->assertOk()
             ->assertExactJson([
                 'ok' => true,
-                'version' => '0.3.0',
+                'version' => '0.4.0',
                 'server_time' => '2026-11-29T04:00:00Z',
             ]);
     }

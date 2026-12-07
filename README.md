@@ -222,6 +222,60 @@ HUB_ACTION_SECRET=<дээрх командын гаргасан утга>
 ])),
 ```
 
+### Оролттой үйлдэл
+
+Мөрийн түлхүүрээс гадна мэдээлэл хэрэгтэй үйлдэл (шинэ имэйл рүү дахин илгээх, гараар төлөгдсөн болгохын шалтгаан гэх мэт) `AcceptsInput`-ийг хэрэгжүүлнэ. Connector оролтыг үйлдэл ажиллахаас өмнө `rules()`-оор шалгаж, зөвхөн тэнд нэрлэсэн талбаруудыг `handle()`-д дамжуулна:
+
+```php
+use Chinkhuu\HubConnector\Action;
+use Chinkhuu\HubConnector\ActionResult;
+use Chinkhuu\HubConnector\Contracts\AcceptsInput;
+
+class MarkPaidAction extends Action implements AcceptsInput
+{
+    public function name(): string
+    {
+        return 'mark_paid';
+    }
+
+    public function stream(): string
+    {
+        return 'invoices';
+    }
+
+    public function rules(): array
+    {
+        return ['reason' => ['required', 'string', 'max:500']];
+    }
+
+    public function handle(string $id, array $input = []): ActionResult
+    {
+        // $input['reason'] шалгагдсан байна.
+    }
+}
+```
+
+Оролт буруу бол үйлдэл ажиллахгүй, `422 invalid_input` буцна. Оролт авдаггүй үйлдэлд илгээсэн `input`-ийг тоохгүй.
+
+### Унтраалга ба өдрийн хязгаар
+
+Аюултай үйлдлийг сайт өөрөө унтрааж, хязгаарлаж болно:
+
+```php
+public function enabled(): bool
+{
+    return (bool) config('hub.actions.mark_paid');
+}
+
+public function dailyLimit(): ?int
+{
+    return 20;
+}
+```
+
+- `enabled()` нь `false` бол үйлдэл manifest-д гарахгүй, дуудахад `404 unknown_action` буцна. `hub:check` унтраалттай үйлдлүүдийг `switched off:` гэж харуулна.
+- `dailyLimit()` нь 24 цагт үйлдлийн **өөрчилж болох мөрийн тоо**. Юу ч өөрчлөөгүй дуудлага тоологдохгүй. Хязгаарт хүрвэл `429 limit_reached` буцна. Hub эсвэл түүний secret буруу гарт орсон ч хохирлыг багасгана.
+
 ## Index
 
 Дараалуулж унших хүсэлт хурдан байхын тулд stream-ийн шүүлтүүр, `updated_at`, `id` гурвыг хамарсан index хэрэгтэй. Төлөвөөр шүүдэггүй (бүх мөрийг гаргадаг) stream-д `['updated_at', 'id']` хангалттай:
@@ -249,11 +303,11 @@ php artisan hub:check
 | Зам | Зориулалт |
 | --- | --- |
 | `/health` | Холболт шалгах |
-| `/manifest` | Сайтын нэр, цагийн бүс, stream-үүдийн жагсаалт |
+| `/manifest` | Сайтын нэр, цагийн бүс, stream-үүд, асаалттай үйлдлүүд (авах оролт `input`, өдрийн хязгаар `daily_limit`-тэйгээ) |
 | `/streams/{stream}?cursor=&limit=` | Cursor-оос хойш өөрчлөгдсөн мөрүүд, өөрчлөгдсөн дарааллаар |
 | `/streams/{stream}?from=&to=&cursor=&limit=` | Заасан өдрүүдэд (сайтын цагаар) болсон бүх мөр |
 | `/streams/{stream}/summary?from=&to=` | Өдөр тус бүрийн мөрийн тоо, нийлбэр (`count`, `amount`), төлөгдсөн хэсэг нь тусдаа (`paid_count`, `paid_amount`) |
-| `POST /actions/{action}` | Body `{"id": "<мөрийн id>"}`. Үйлдлийг ажиллуулж `outcome`, `changed`, `message` болон мөрийн шинэ төлөвийг (`row`) буцаана |
+| `POST /actions/{action}` | Body `{"id": "<мөрийн id>", "input": {...}}` (`input` нь оролттой үйлдэлд). Үйлдлийг ажиллуулж `outcome`, `changed`, `message` болон мөрийн шинэ төлөвийг (`row`) буцаана |
 
 Мөрийн хэлбэр:
 

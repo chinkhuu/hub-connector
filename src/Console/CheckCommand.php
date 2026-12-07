@@ -62,17 +62,31 @@ class CheckCommand extends Command
 
     protected function actions(HubConnector $hub): string
     {
-        if ($hub->adapterClass() === null || $hub->actions() === []) {
+        if ($hub->adapterClass() === null || $hub->definedActions() === []) {
             return 'none defined';
         }
 
-        $names = implode(', ', array_keys($hub->actions()));
+        $names = implode(', ', array_keys($hub->definedActions()));
 
         return match (true) {
-            $hub->actionsEnabled() => "enabled: {$names}",
+            $hub->actionsEnabled() => $this->offered($hub),
             $hub->secrets('action') === [] => "off: {$names} (set HUB_ACTION_SECRET to switch on)",
             default => "off: {$names} (HUB_ACTION_SECRET must differ from HUB_READ_SECRET)",
         };
+    }
+
+    /**
+     * The actions the hub may run now, and those the site has switched off itself.
+     */
+    protected function offered(HubConnector $hub): string
+    {
+        $enabled = array_keys($hub->actions());
+        $switchedOff = array_diff(array_keys($hub->definedActions()), $enabled);
+
+        return implode('; ', array_filter([
+            $enabled === [] ? null : 'enabled: '.implode(', ', $enabled),
+            $switchedOff === [] ? null : 'switched off: '.implode(', ', $switchedOff),
+        ]));
     }
 
     /**

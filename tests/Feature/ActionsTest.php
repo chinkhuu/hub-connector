@@ -167,8 +167,8 @@ class ActionsTest extends TestCase
             ->assertOk()
             ->assertJsonPath('security.actions_enabled', true)
             ->assertJsonPath('actions', [
-                ['name' => 'check_payment', 'stream' => 'orders', 'description' => 'Ask the provider whether the invoice was paid'],
-                ['name' => 'explode', 'stream' => 'orders', 'description' => null],
+                ['name' => 'check_payment', 'stream' => 'orders', 'description' => 'Ask the provider whether the invoice was paid', 'input' => [], 'daily_limit' => null],
+                ['name' => 'explode', 'stream' => 'orders', 'description' => null, 'input' => [], 'daily_limit' => null],
             ]);
 
         config(['hub.secrets.action' => []]);
